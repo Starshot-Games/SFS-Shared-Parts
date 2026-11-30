@@ -32,6 +32,9 @@ namespace SFS.Parts.Modules
         public const double vacuumMaxPressure = 0.25; // bar (surface = 1); vacuum engines can't ignite where ambient pressure is above this
         // Parts from saves without this variable keep the default (true); newly placed parts get false
         public const string AtmosphereOverrideVariable = "legacy_forceSL";
+        // Heat
+        [Space, Space]
+        public Bool_Reference heatOn;
 
 
         // ThrustBase (engine values already match the base format 1:1)
@@ -39,6 +42,7 @@ namespace SFS.Parts.Modules
         public override Vector2 ThrustNormal => thrustNormal.Value.normalized;
         public override Vector2 ThrustPosition => thrustPosition.Value;
         public override float Isp => ISP.Value * (float)Base.worldBase.settings.difficulty.IspMultiplier;
+        public override bool HeatOn => heatOn.Value;
         public override Float_Reference ThrottleOut => throttle_Out;
         public override Bool_Reference On => engineOn;
 

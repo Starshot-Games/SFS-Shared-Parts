@@ -42,6 +42,7 @@ namespace SFS.Parts.Modules
         public override Vector2 ThrustNormal => thrustVector.Value.normalized;
         public override Vector2 ThrustPosition => thrustPosition.Value;
         public override float Isp => ISP.Value * (float)Base.worldBase.settings.difficulty.IspMultiplier;
+        public override bool HeatOn => true; // Boosters lack a "heat on" variable, so heat is always considered on
         public override Float_Reference ThrottleOut => throttle_Out;
         public override Bool_Reference On => boosterOn;
 
