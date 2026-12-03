@@ -232,6 +232,10 @@ namespace SFS
         //
         [Documentation("Load failure")]
         public F Load_Failed => A(nameof(Load_Failed), "Could not load %filetype% from %filepath%");
+        public F World_Save_Damaged => A(nameof(World_Save_Damaged), "The world save is damaged, its rockets could not be loaded");
+        public F Load_Autosave_Instead => A(nameof(Load_Autosave_Instead), "Load the latest working autosave instead?");
+        public F Load_Autosave => A(nameof(Load_Autosave), "Load Autosave");
+        public F Continue_Without_Rockets => A(nameof(Continue_Without_Rockets), "Continue Without Rockets");
         #endregion
 
         #region Purchasing
