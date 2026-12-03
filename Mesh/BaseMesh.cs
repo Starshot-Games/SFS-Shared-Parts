@@ -16,6 +16,62 @@ namespace SFS.Parts.Modules
         // Generates mesh
         [Button] public abstract void GenerateMesh();
 
+        // Inside a deferred scope GenerateMesh only queues, and each queued mesh is built once when the outermost scope ends
+        static int deferDepth;
+        static bool flushing;
+        static List<BaseMesh> deferred = new List<BaseMesh>(), flushed = new List<BaseMesh>();
+        bool generationQueued;
+
+        public static void BeginDeferredGeneration() => deferDepth++;
+        public static void EndDeferredGeneration()
+        {
+            if (--deferDepth > 0 || flushing)
+                return;
+
+            flushing = true;
+            try
+            {
+                while (deferred.Count > 0)
+                {
+                    (deferred, flushed) = (flushed, deferred);
+                    foreach (BaseMesh mesh in flushed)
+                    {
+                        if (mesh == null)
+                            continue;
+
+                        mesh.generationQueued = false;
+                        mesh.GenerateMesh();
+                    }
+                    flushed.Clear();
+                }
+            }
+            finally
+            {
+                foreach (BaseMesh mesh in flushed)
+                    if (mesh != null)
+                        mesh.generationQueued = false;
+                foreach (BaseMesh mesh in deferred)
+                    if (mesh != null)
+                        mesh.generationQueued = false;
+                flushed.Clear();
+                deferred.Clear();
+                flushing = false;
+            }
+        }
+        // True when the build was queued for the end of the deferred scope
+        protected bool DeferGeneration()
+        {
+            if (deferDepth == 0)
+                return false;
+
+            if (!generationQueued)
+            {
+                generationQueued = true;
+                deferred.Add(this);
+            }
+            return true;
+        }
+
         // BaseDepth units -> global depth (per sorting layer)
         public const float DepthScale = 0.02f;
 

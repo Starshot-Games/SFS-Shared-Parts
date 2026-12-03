@@ -44,6 +44,9 @@ namespace SFS.Parts.Modules
             if (!initialized && Application.isPlaying && !testScene) // Prevents repeated generations on startup
                 return;
 
+            if (DeferGeneration())
+                return;
+
             if (!Application.isPlaying || testScene)
                 polygonModule.Output();
             

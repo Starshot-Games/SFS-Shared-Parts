@@ -51,6 +51,9 @@ namespace SFS.Parts.Modules
             if (!initialized && Application.isPlaying && !testScene) // Prevents repeated generations on startup
                 return;
 
+            if (DeferGeneration())
+                return;
+
             if (!Application.isPlaying || testScene)
                 pipeData.Output();
 
@@ -83,7 +86,7 @@ namespace SFS.Parts.Modules
             skinLightFlip = Vector2.Angle(transform.TransformVector(Vector2.left), GetLightDirection()) > 90? 1 : 0;
 
             // Generates mesh
-            ApplyMeshData(data.vertices, GetQuadIndices(points.elements), data.UVs, data.colors, data.shading, data.depths, pipeData.BaseDepth, pipeData.depthMultiplier, data.textures, MeshTopology.Quads);
+            ApplyMeshData(data.vertices, GetQuadIndices(data.vertices.Count), data.UVs, data.colors, data.shading, data.depths, pipeData.BaseDepth, pipeData.depthMultiplier, data.textures, MeshTopology.Quads);
         }
         static readonly float[] NoM = { 1, 1, 1, 1 }; // Used instead of M by fixed width textures
         void GetMeshQuads(List<PipePoint> points, List<StartEnd_UV>[] vertical_UVs, Color_Channel color_Channel, List<Line> slopeShading, MeshData data)
@@ -167,14 +170,18 @@ namespace SFS.Parts.Modules
                 data.depths.Add(new Vector3(point_A.cutRight, width_A, 1f) * M[3]);
 
                 data.textures.Add(new PartTex { color = vertical_UVs[0][quadIndex].texture, shape = vertical_UVs[1][quadIndex].texture, shadow = vertical_UVs[2][quadIndex].texture });
+
+                // Vertex depth is linear per triangle: split at the bulge peak, and into rows where the projective bulge curves
+                bool split = point_A.cutLeft < 0.5f && point_A.cutRight > 0.5f && point_B.cutLeft < 0.5f && point_B.cutRight > 0.5f;
+                data.SubdivideLastQuad(split, Mathf.Max(width_A, width_B) * 0.002f);
             }
         }
 
         // Generates indices for quads // Always the identity sequence, so it's only rebuilt when the quad count changes
         int[] quadIndices = new int[0];
-        int[] GetQuadIndices(List<PipePoint> points)
+        int[] GetQuadIndices(int vertexCount)
         {
-            int length = points.Count == 0? 0 : (points.Count - 1) * 4;
+            int length = vertexCount;
 
             if (quadIndices.Length != length)
             {
@@ -594,6 +601,221 @@ namespace SFS.Parts.Modules
             shading.Clear();
             depths.Clear();
             textures.Clear();
+        }
+
+        // Rebuilds the last quad (A left, B left, B right, A right) as rows from A to B, optionally split at the depth center line (x = 0.5)
+        // Every new vertex is sampled from the quad's own two triangles and pieces are cut along their diagonal, so all channels interpolate exactly as before
+        public void SubdivideLastQuad(bool split, float tolerance)
+        {
+            const int maxRows = 16;
+            int start = vertices.Count - 4;
+            Corner AL = Read(start), BL = Read(start + 1), BR = Read(start + 2), AR = Read(start + 3);
+            Vector2 p0 = AL.position, p1 = BL.position, p2 = BR.position, p3 = AR.position;
+
+            Vector2 diagonal = p2 - p0;
+            float sideB = Cross(diagonal, p1 - p0), sideA = Cross(diagonal, p3 - p0);
+            if (Mathf.Abs(sideB) < 1e-9f || Mathf.Abs(sideA) < 1e-9f)
+                return;
+
+            // Fewest rows within tolerance: doubles to bracket it, then halves the bracket
+            int rows = 1;
+            if (GetError(1) > tolerance)
+            {
+                int low = 1, high = 2;
+                while (high < maxRows && GetError(high) > tolerance)
+                {
+                    low = high;
+                    high = Mathf.Min(high * 2, maxRows);
+                }
+                if (high == maxRows && GetError(maxRows) > tolerance)
+                    low = maxRows - 1;
+                while (high - low > 1)
+                {
+                    int mid = (low + high) / 2;
+                    if (GetError(mid) > tolerance)
+                        low = mid;
+                    else
+                        high = mid;
+                }
+                rows = high;
+            }
+
+            if (rows == 1 && !split)
+                return;
+
+            PartTex texture = textures[textures.Count - 1];
+            RemoveLast(4);
+            textures.RemoveAt(textures.Count - 1);
+
+            for (int row = 0; row < rows; row++)
+            {
+                float t0 = (float)row / rows, t1 = (float)(row + 1) / rows;
+                Vector2 L0 = Vector2.Lerp(p0, p1, t0), L1 = Vector2.Lerp(p0, p1, t1), R1 = Vector2.Lerp(p3, p2, t1), R0 = Vector2.Lerp(p3, p2, t0);
+
+                if (!split)
+                {
+                    AddPiece(L0, L1, R1, R0);
+                    continue;
+                }
+
+                Vector2 C0 = Center(L0, R0), C1 = Center(L1, R1);
+                AddPiece(L0, L1, C1, C0);
+                AddPiece(C0, C1, R1, R0);
+            }
+
+            // Largest gap between the shader's bulge and its linear interpolation, checked at the middle of every piece
+            float GetError(int rowCount)
+            {
+                float error = 0;
+                for (int row = 0; row < rowCount; row++)
+                {
+                    float t0 = (float)row / rowCount, t1 = (float)(row + 1) / rowCount;
+                    Vector2 L0 = Vector2.Lerp(p0, p1, t0), L1 = Vector2.Lerp(p0, p1, t1), R1 = Vector2.Lerp(p3, p2, t1), R0 = Vector2.Lerp(p3, p2, t0);
+
+                    if (split)
+                    {
+                        Vector2 C0 = Center(L0, R0), C1 = Center(L1, R1);
+                        error = Mathf.Max(error, PieceError(L0, L1, C1, C0), PieceError(C0, C1, R1, R0));
+                    }
+                    else
+                        error = Mathf.Max(error, PieceError(L0, L1, R1, R0));
+                }
+                return error;
+            }
+            float PieceError(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+            {
+                float linear = (Bulge(a) + Bulge(b) + Bulge(c) + Bulge(d)) / 4;
+                return Mathf.Abs(Bulge((a + b + c + d) / 4) - linear);
+            }
+            float Bulge(Vector2 p)
+            {
+                Vector3 depth = SampleDepth(p);
+                return (1 - Mathf.Abs(depth.x / depth.z * 2 - 1)) * depth.y / depth.z;
+            }
+            Vector2 Center(Vector2 l, Vector2 r)
+            {
+                Vector3 dl = SampleDepth(l), dr = SampleDepth(r);
+                float f = (0.5f * dl.z - dl.x) / (dr.x - dl.x - 0.5f * (dr.z - dl.z));
+                return Vector2.Lerp(l, r, f);
+            }
+            // Same triangles as the quad topology: (A left, B left, B right) and (A left, B right, A right)
+            bool Weights(Vector2 p, out float wa, out float wb, out float wc)
+            {
+                bool first = Cross(diagonal, p - p0) * sideB >= 0;
+                Vector2 b = first? p1 : p2, c = first? p2 : p3;
+                float area = Cross(b - p0, c - p0);
+                wb = Cross(p - p0, c - p0) / area;
+                wc = Cross(b - p0, p - p0) / area;
+                wa = 1 - wb - wc;
+                return first;
+            }
+            Vector3 SampleDepth(Vector2 p)
+            {
+                bool first = Weights(p, out float wa, out float wb, out float wc);
+                return AL.depth * wa + (first? BL.depth : BR.depth) * wb + (first? BR.depth : AR.depth) * wc;
+            }
+            Corner Sample(Vector2 p)
+            {
+                bool first = Weights(p, out float wa, out float wb, out float wc);
+                return Corner.Weighted(AL, first? BL : BR, first? BR : AR, wa, wb, wc);
+            }
+            void AddPiece(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+            {
+                int countOne = 0, countTwo = 0;
+                float epsilon = 1e-7f * diagonal.sqrMagnitude;
+
+                Edge(a, b);
+                Edge(b, c);
+                Edge(c, d);
+                Edge(d, a);
+
+                AddPolygon(sideOne, countOne);
+                AddPolygon(sideTwo, countTwo);
+
+                void Edge(Vector2 from, Vector2 to)
+                {
+                    float dFrom = Cross(diagonal, from - p0) * sideB, dTo = Cross(diagonal, to - p0) * sideB;
+
+                    if (dFrom >= -epsilon) sideOne[countOne++] = from;
+                    if (dFrom <= epsilon) sideTwo[countTwo++] = from;
+
+                    if ((dFrom > epsilon && dTo < -epsilon) || (dFrom < -epsilon && dTo > epsilon))
+                    {
+                        Vector2 cut = Vector2.Lerp(from, to, dFrom / (dFrom - dTo));
+                        sideOne[countOne++] = cut;
+                        sideTwo[countTwo++] = cut;
+                    }
+                }
+            }
+            void AddPolygon(Vector2[] polygon, int count)
+            {
+                if (count < 3)
+                    return;
+
+                if (count == 4)
+                {
+                    Write(Sample(polygon[0]), Sample(polygon[1]), Sample(polygon[2]), Sample(polygon[3]));
+                    return;
+                }
+
+                Corner first = Sample(polygon[0]);
+                for (int i = 1; i + 1 < count; i++)
+                {
+                    Corner c = Sample(polygon[i + 1]);
+                    Write(first, Sample(polygon[i]), c, c);
+                }
+            }
+            void Write(Corner a, Corner b, Corner c, Corner d)
+            {
+                a.Add(this); b.Add(this); c.Add(this); d.Add(this);
+                textures.Add(texture);
+            }
+        }
+
+        // Clipping scratch for SubdivideLastQuad (main thread only)
+        static readonly Vector2[] sideOne = new Vector2[8], sideTwo = new Vector2[8];
+
+        static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
+        Corner Read(int i) => new Corner { position = vertices[i], uv0 = UVs[0][i], uv1 = UVs[1][i], uv2 = UVs[2][i], shading = shading[i], depth = depths[i], color = colors[i] };
+
+        void RemoveLast(int count)
+        {
+            int s = vertices.Count - count;
+            vertices.RemoveRange(s, count);
+            foreach (List<Vector3> uv in UVs)
+                uv.RemoveRange(s, count);
+            shading.RemoveRange(s, count);
+            depths.RemoveRange(s, count);
+            colors.RemoveRange(s, count);
+        }
+
+        struct Corner
+        {
+            public Vector3 position, uv0, uv1, uv2, shading, depth;
+            public Vector4 color;
+
+            public static Corner Weighted(Corner a, Corner b, Corner c, float wa, float wb, float wc) => new Corner
+            {
+                position = a.position * wa + b.position * wb + c.position * wc,
+                uv0 = a.uv0 * wa + b.uv0 * wb + c.uv0 * wc,
+                uv1 = a.uv1 * wa + b.uv1 * wb + c.uv1 * wc,
+                uv2 = a.uv2 * wa + b.uv2 * wb + c.uv2 * wc,
+                shading = a.shading * wa + b.shading * wb + c.shading * wc,
+                depth = a.depth * wa + b.depth * wb + c.depth * wc,
+                color = a.color * wa + b.color * wb + c.color * wc,
+            };
+
+            public void Add(MeshData data)
+            {
+                data.vertices.Add(position);
+                data.UVs[0].Add(uv0);
+                data.UVs[1].Add(uv1);
+                data.UVs[2].Add(uv2);
+                data.shading.Add(shading);
+                data.depths.Add(depth);
+                data.colors.Add(color);
+            }
         }
     }
 }

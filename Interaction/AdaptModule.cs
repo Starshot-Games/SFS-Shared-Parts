@@ -60,6 +60,19 @@ namespace SFS.Parts.Modules
         // Adapt to triggers
         public static void UpdateAdaptation(params Part[] parts)
         {
+            // Both passes change outputs, meshes are built once afterwards
+            BaseMesh.BeginDeferredGeneration();
+            try
+            {
+                UpdateAdaptationDeferred(parts);
+            }
+            finally
+            {
+                BaseMesh.EndDeferredGeneration();
+            }
+        }
+        static void UpdateAdaptationDeferred(Part[] parts)
+        {
             // Reset reused scratch buffers (see field declarations)
             List<TriggerPoint> allTriggerPoints = s_allTriggerPoints;
             Dictionary<Vector2Int, List<TriggerPoint>> triggers = s_triggers;
