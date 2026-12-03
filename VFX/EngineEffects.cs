@@ -108,7 +108,7 @@ namespace SFS.Parts.Modules
             foreach (FlameGlowModule g in flameGlows)
                 g.Apply(0, vacuum);
 
-            nozzleGlow.Value = 0;
+            //nozzleGlow.Value = 0;
             foreach (NozzleGlow n in nozzleGlows)
                 n.Apply(0);
         }

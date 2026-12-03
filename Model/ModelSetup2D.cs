@@ -21,7 +21,10 @@ namespace SFS.Parts.Modules
         const float RedDiffuseFlipRotation = 70;
 
         public MeshRenderer[] meshRenderers;
-        
+
+        // Shifts the whole model in depth, in part BaseDepth units (negative = further back)
+        public float baseDepth;
+
         
         [Button(ButtonSizes.Large)]
         public void GetRenderers()
@@ -90,8 +93,9 @@ namespace SFS.Parts.Modules
         // Writes the depth values ("Part 2d Model" shader convention) into the property block.
         void ApplyDepth(MaterialPropertyBlock propertyBlock)
         {
-            propertyBlock.SetFloat(DepthStart, GetGlobalDepth(0.5f, sortingLayer));
-            propertyBlock.SetFloat(DepthM, (GetGlobalDepth(1, sortingLayer) - GetGlobalDepth(0, sortingLayer)) * DepthScale);
+            float layerRange = GetGlobalDepth(1, sortingLayer) - GetGlobalDepth(0, sortingLayer);
+            propertyBlock.SetFloat(DepthStart, GetGlobalDepth(0.5f, sortingLayer) + baseDepth * BaseMesh.DepthScale * layerRange);
+            propertyBlock.SetFloat(DepthM, layerRange * DepthScale);
         }
         
         public static Vector2 GetLightDirection(Transform t)
