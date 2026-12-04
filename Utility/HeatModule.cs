@@ -1,6 +1,5 @@
 ﻿using System;
 using SFS.Translations;
-using SFS.Variables;
 using SFS.World;
 using SFS.World.Drag;
 using Sirenix.OdinInspector;

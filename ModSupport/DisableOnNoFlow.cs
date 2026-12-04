@@ -1,4 +1,3 @@
-using SFS.Parts.Modules;
 using SFS.Translations;
 using SFS.UI;
 using SFS.Variables;

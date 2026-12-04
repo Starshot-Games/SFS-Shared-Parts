@@ -1,5 +1,4 @@
-﻿using SFS;
-using SFS.Parts;
+﻿using SFS.Parts;
 using SFS.Parts.Modules;
 using SFS.World;
 using UnityEngine;
