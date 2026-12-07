@@ -102,18 +102,7 @@ namespace SFS.Parts.Modules
             Renderer meshRenderer = GetRenderer();
 
             // Depth
-            if (RenderSortingManager.main != null)
-            {
-                baseDepth = RenderSortingManager.main.GetGlobalDepth(0.5f, sortingLayer) + baseDepth * DepthScale * 1f / Mathf.Max(RenderSortingManager.main.layers.Count, 1);
-                depthMultiplier = depthMultiplier * DepthScale * 1f / Mathf.Max(RenderSortingManager.main.layers.Count, 1);
-            }
-            else
-            {
-                baseDepth = 0.5f + baseDepth * DepthScale;
-                depthMultiplier *= DepthScale;
-            }
-            appliedBaseDepth = baseDepth;
-            appliedDepthMultiplier = depthMultiplier;
+            (appliedBaseDepth, appliedDepthMultiplier) = GetShaderDepth(baseDepth, depthMultiplier);
 
             // Submeshes, one per texture
             List<List<int>> submeshIndices = new List<List<int>>();
@@ -195,6 +184,15 @@ namespace SFS.Parts.Modules
 
                 meshRenderer.sharedMaterials = appliedMaterials;
             }
+        }
+        // BaseDepth units -> the shader's 0 to 1 depth
+        protected (float baseDepth, float depthMultiplier) GetShaderDepth(float baseDepth, float depthMultiplier)
+        {
+            if (RenderSortingManager.main == null)
+                return (0.5f + baseDepth * DepthScale, depthMultiplier * DepthScale);
+
+            int layerCount = Mathf.Max(RenderSortingManager.main.layers.Count, 1);
+            return (RenderSortingManager.main.GetGlobalDepth(0.5f, sortingLayer) + baseDepth * DepthScale / layerCount, depthMultiplier * DepthScale / layerCount);
         }
         static Hash128 GetMeshKey(List<Vector3> vertices, List<Vector3>[] UVs, List<Color> colors, List<Vector3> shading, List<Vector3> depths, List<List<int>> submeshIndices, MeshTopology topology)
         {

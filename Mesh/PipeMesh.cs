@@ -85,6 +85,9 @@ namespace SFS.Parts.Modules
             // Same flip the color textures use, so the metallic gradient faces the light
             skinLightFlip = Vector2.Angle(transform.TransformVector(Vector2.left), GetLightDirection()) > 90? 1 : 0;
 
+            (float shaderBaseDepth, float shaderDepthMultiplier) = GetShaderDepth(pipeData.BaseDepth, pipeData.depthMultiplier);
+            data.CutAtDepthLimits(shaderBaseDepth, shaderDepthMultiplier);
+
             // Generates mesh
             ApplyMeshData(data.vertices, GetQuadIndices(data.vertices.Count), data.UVs, data.colors, data.shading, data.depths, pipeData.BaseDepth, pipeData.depthMultiplier, data.textures, MeshTopology.Quads);
         }
@@ -764,6 +767,123 @@ namespace SFS.Parts.Modules
                     Corner c = Sample(polygon[i + 1]);
                     Write(first, Sample(polygon[i]), c, c);
                 }
+            }
+            void Write(Corner a, Corner b, Corner c, Corner d)
+            {
+                a.Add(this); b.Add(this); c.Add(this); d.Add(this);
+                textures.Add(texture);
+            }
+        }
+
+        // Cuts the triangles where the shader's depth crosses 0 or 1, so its per vertex clamp matches a per pixel clamp
+        public void CutAtDepthLimits(float baseDepth, float multiplier)
+        {
+            bool outside = false;
+            foreach (Vector3 depth in depths)
+            {
+                float d = Depth(depth);
+                outside |= d < 0 || d > 1;
+            }
+            if (!outside)
+                return;
+
+            int quadCount = vertices.Count / 4;
+            Corner[] corners = new Corner[quadCount * 4];
+            for (int i = 0; i < corners.Length; i++)
+                corners[i] = Read(i);
+            PartTex[] quadTextures = textures.ToArray();
+            Clear();
+
+            List<Corner> triangle = new List<Corner>(3), below = new List<Corner>(), above = new List<Corner>(), under = new List<Corner>(), inside = new List<Corner>();
+            PartTex texture = default;
+            for (int quad = 0; quad < quadCount; quad++)
+            {
+                Corner q0 = corners[quad * 4], q1 = corners[quad * 4 + 1], q2 = corners[quad * 4 + 2], q3 = corners[quad * 4 + 3];
+                texture = quadTextures[quad];
+
+                if (!Crosses(1) && !Crosses(0))
+                {
+                    Write(q0, q1, q2, q3);
+                    continue;
+                }
+
+                CutTriangle(q0, q1, q2);
+                if (q2.position != q3.position)
+                    CutTriangle(q0, q2, q3);
+
+                bool Crosses(float limit)
+                {
+                    float d0 = Depth(q0.depth), d1 = Depth(q1.depth), d2 = Depth(q2.depth), d3 = Depth(q3.depth);
+                    return Mathf.Min(Mathf.Min(d0, d1), Mathf.Min(d2, d3)) < limit && Mathf.Max(Mathf.Max(d0, d1), Mathf.Max(d2, d3)) > limit;
+                }
+            }
+
+            float Depth(Vector3 depth) => baseDepth + (1 - Mathf.Abs(depth.x / depth.z * 2 - 1)) * (depth.y / depth.z) * multiplier;
+
+            void CutTriangle(Corner a, Corner b, Corner c)
+            {
+                triangle.Clear();
+                triangle.Add(a);
+                triangle.Add(b);
+                triangle.Add(c);
+
+                Split(triangle, 1, below, above);
+                Split(below, 0, under, inside);
+
+                AddPolygon(above);
+                AddPolygon(inside);
+                AddPolygon(under);
+            }
+            void Split(List<Corner> polygon, float limit, List<Corner> low, List<Corner> high)
+            {
+                low.Clear();
+                high.Clear();
+
+                for (int i = 0; i < polygon.Count; i++)
+                {
+                    Corner from = polygon[i], to = polygon[(i + 1) % polygon.Count];
+                    float dFrom = Depth(from.depth) - limit, dTo = Depth(to.depth) - limit;
+
+                    if (dFrom <= 0) low.Add(from);
+                    if (dFrom >= 0) high.Add(from);
+
+                    if ((dFrom < 0 && dTo > 0) || (dFrom > 0 && dTo < 0))
+                    {
+                        Corner cut = dFrom < 0? Crossing(from, to, limit) : Crossing(to, from, limit);
+                        low.Add(cut);
+                        high.Add(cut);
+                    }
+                }
+            }
+            // Bisects from the lower end, so both triangles on an edge get the same vertex
+            Corner Crossing(Corner lower, Corner upper, float limit)
+            {
+                float t0 = 0, t1 = 1;
+                for (int i = 0; i < 24; i++)
+                {
+                    float t = (t0 + t1) * 0.5f;
+                    if (Depth(Vector3.Lerp(lower.depth, upper.depth, t)) < limit)
+                        t0 = t;
+                    else
+                        t1 = t;
+                }
+
+                float tCut = (t0 + t1) * 0.5f;
+                return Corner.Weighted(lower, upper, upper, 1 - tCut, tCut, 0);
+            }
+            void AddPolygon(List<Corner> polygon)
+            {
+                if (polygon.Count < 3)
+                    return;
+
+                if (polygon.Count == 4)
+                {
+                    Write(polygon[0], polygon[1], polygon[2], polygon[3]);
+                    return;
+                }
+
+                for (int i = 1; i + 1 < polygon.Count; i++)
+                    Write(polygon[0], polygon[i], polygon[i + 1], polygon[i + 1]);
             }
             void Write(Corner a, Corner b, Corner c, Corner d)
             {
