@@ -123,7 +123,7 @@ namespace SFS.Parts.Modules
             if (!Calculate(out var p0, out var p1, out var p2, out var p3, out _, out _, out _)) return;
             Gizmos.color = Color.yellow;
             Gizmos.DrawLine(p0, p1);
-            Gizmos.DrawLine(p1, p3);
+            Gizmos.DrawLine(p1, p2);
             Gizmos.DrawLine(p2, p3);
             Gizmos.DrawLine(p3, p0);
         }

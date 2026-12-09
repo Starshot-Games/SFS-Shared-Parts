@@ -13,7 +13,7 @@ namespace SFS.Parts.Modules
     //
     // The SFS2 magnet / build-node / interstage repositioning has been intentionally dropped, so this
     // only handles the visual side (active state + local positions).
-    public class CoverToggleModule : MonoBehaviour
+    public class CoverToggleModule : MonoBehaviour, I_InitializePartModule
     {
         public Mode[] modes;
 
@@ -22,6 +22,9 @@ namespace SFS.Parts.Modules
 
         int CurrentIndex => modes.Length == 0 ? 0 : Mathf.Clamp((int)modeIndex.Value, 0, modes.Length - 1);
 
+        // After the colliders have output (15), so bounds and joints measured right after creation see the saved mode
+        int I_InitializePartModule.Priority => 0;
+        void I_InitializePartModule.Initialize() => ApplyMode(CurrentIndex, false, false);
 
         void Start()
         {
@@ -101,7 +104,19 @@ namespace SFS.Parts.Modules
             foreach (GameObject t in newMode.transformActivates)
                 t.SetActive(true);
 
+            // Cached world colliders (build grid snapping) only refresh on onChange
+            foreach (MoveTransform move in newMode.transformMoves)
+                RefreshColliders(move.transform.gameObject);
+            foreach (GameObject t in newMode.transformActivates)
+                RefreshColliders(t);
+
             modeIndex.Value = newModeIndex;
+        }
+        static void RefreshColliders(GameObject root)
+        {
+            foreach (PolygonData polygon in root.GetComponentsInChildren<PolygonData>(true))
+                if (polygon.polygon != null)
+                    polygon.onChange.Invoke();
         }
 
 

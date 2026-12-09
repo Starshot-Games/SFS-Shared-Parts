@@ -38,6 +38,10 @@ namespace SFS.Parts.Modules
                 
                 // Sets layer to parts
                 a.gameObject.layer = LayerMask.NameToLayer("Parts");
+
+                // Inactive at part initialization (e.g. a cover toggle variant), so the part skipped this collider
+                if (polygon != null)
+                    ((I_InitializePartModule)a).Initialize();
             }
         }
         // Collider to ignore for heat // Set on the physics collider when it's spawned

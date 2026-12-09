@@ -766,6 +766,9 @@ namespace SFS.Parts.Modules
             }
             float Age(double now) => Mathf.Max(0, (float)(now - time));
 
+            // Where drag brings it to a stop, if nothing turns it aside first
+            public Double2 GetRest() => position + velocity / drag;
+
             // Two bunched points as one, where and as old as their smoke is, weighted by how much each carries, so a pile keeps its place
             // as smoke joins it; and spread wider where its smoke would pile up past PileDepth. Smoke still in the flame stays where it is
             public static Point Merge(in Point older, in Point newer, double now)
@@ -1011,20 +1014,31 @@ namespace SFS.Parts.Modules
                 }
             }
 
-            // Points bunched up closer than their smoke is wide add nothing but overdraw. Walked from the newest, with the points
-            // kept packed at the end and the next older one checked against the last kept
+            // Points bunched up closer than their smoke is wide add nothing but overdraw, and neighbours that are close and come to rest
+            // close draw squeezed slivers. Walked from the newest, with the points kept packed at the end and the next older one checked against the last kept
             int count = points.Count;
             if (count < 3)
                 return;
 
             int kept = count - 1;
+            float keptRadius = points[kept].GetRadius(now);
             for (int i = count - 2; i >= 1; i--)
             {
                 Point a = points[i - 1], b = points[i], c = points[kept];
-                double limit = MergeDistance * b.GetRadius(now);
+                float radius = b.GetRadius(now);
+                double limit = MergeDistance * radius;
                 limit *= limit;
 
-                if ((c.position - a.position).sqrMagnitude < limit && (b.position - a.position).sqrMagnitude < limit)
+                bool bunched = (c.position - a.position).sqrMagnitude < limit && (b.position - a.position).sqrMagnitude < limit;
+                bool runningOff = (b.grounded || c.grounded) && (b.velocity != Vector2.zero || c.velocity != Vector2.zero); // ground spread pairs wait until they stop
+                if (!bunched && !b.held && !c.held && !runningOff)
+                {
+                    double pair = MergeDistance * Mathf.Min(radius, keptRadius);
+                    pair *= pair;
+                    bunched = (c.position - b.position).sqrMagnitude < pair && (c.GetRest() - b.GetRest()).sqrMagnitude < pair;
+                }
+
+                if (bunched)
                 {
                     if (b.grounded || c.grounded)
                     {
@@ -1032,10 +1046,16 @@ namespace SFS.Parts.Modules
                         points[kept] = c;
                     }
                     else
+                    {
                         points[kept] = Point.Merge(b, c, now);
+                        keptRadius = points[kept].GetRadius(now);
+                    }
                 }
                 else
+                {
                     points[--kept] = b;
+                    keptRadius = radius;
+                }
             }
             points[--kept] = points[0];
             if (kept > 0)
