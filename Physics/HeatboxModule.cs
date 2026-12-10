@@ -21,8 +21,6 @@ namespace SFS.Parts.Modules
         
         // in case some engine needs a non-linear response curve
         public AnimationCurve heatboxSizeCurve = AnimationCurve.Linear(0, 0, 1, 1);
-
-        private readonly static AnimationCurve defaultCurve = AnimationCurve.Linear(0, 0, 1, 1);
         
         public Double_Reference sizePercent;
         public Bool_Reference enableHeat;
@@ -60,7 +58,7 @@ namespace SFS.Parts.Modules
         }
 
         private static bool cacheInitialized;
-        private static Dictionary<Collider2D, (HeatModuleBase hmb, bool isNull)> cache = new();
+        private static Dictionary<Collider2D, (HeatModuleBase hmb, Part part, bool isNull)> cache = new();
         private static ContactFilter2D contactFilter;
         
         private static int partsLayerMask;
@@ -88,8 +86,8 @@ namespace SFS.Parts.Modules
                 HeatModuleBase hmb;
                 if (!cache.TryGetValue(col, out var tuple))
                 {
-                    hmb = col.GetComponentInParent<HeatModuleBase>();
-                    cache[col] = tuple = (hmb, hmb == null);
+                    hmb = col.GetComponentInParentTree<HeatModuleBase>();
+                    cache[col] = tuple = (hmb, hmb is Part ? null : hmb.GetComponentInParentTree<Part>(), hmb == null);
                 }
                 else
                 {
@@ -99,6 +97,7 @@ namespace SFS.Parts.Modules
                 
                 try
                 {
+                    // ReSharper disable once PossibleNullReferenceException
                     if (hmb.IgnoredHeatboxes.Contains(this)) continue;
 
                     hmb.Heat();
@@ -106,6 +105,9 @@ namespace SFS.Parts.Modules
                     if (hmb is Part part && part.Rocket != engine.Rocket)
                     {
                         part.ApplyPushing(engine);
+                    } else if (hmb is not Part && tuple.part != null && tuple.part.Rocket != engine.Rocket)
+                    {
+                        tuple.part.ApplyPushing(engine);
                     }
                 }
                 catch (NullReferenceException)
@@ -113,7 +115,7 @@ namespace SFS.Parts.Modules
                     if (hmb != null)
                         throw; // rethrow if some unrelated error got caught here
                     
-                    cache[col] = (hmb, true);
+                    cache[col] = (null, null, true);
                 }
             }
         }
