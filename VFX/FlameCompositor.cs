@@ -18,7 +18,7 @@ namespace SFS.Parts.Modules
         // How many times coarser than the screen the plumes are drawn at; the composite spreads them back over it bilinearly
         public static int downsample = 2;
 
-        static readonly int Layer = Shader.PropertyToID("_FlameLayer"), Light = Shader.PropertyToID("_FlameLight");
+        static readonly int Layer = Shader.PropertyToID("_FlameLayer"), Light = Shader.PropertyToID("_FlameLight"), Texel = Shader.PropertyToID("_FlameTexel");
 
         // A camera's own two textures. Not temporary ones: those go back to the pool once the command buffer is done, long before the
         // quad reads them, and the next buffer to ask for the same kind is handed them and draws into them
@@ -310,6 +310,12 @@ namespace SFS.Parts.Modules
 
             targets[0] = owned.layer;
             targets[1] = owned.light;
+            // One coarse texel's size in world units across and up the screen, by which the plumes reach up into their nozzles to stay up to them
+            Vector4 texel = Vector4.zero;
+            if (resolution > 1 && camera.orthographic)
+                texel = new Vector4(2 * camera.orthographicSize * camera.aspect / width, 2 * camera.orthographicSize / height);
+            buffer.SetGlobalVector(Texel, texel);
+
             buffer.SetRenderTarget(targets, targets[0]);
             buffer.ClearRenderTarget(false, true, Color.clear);
             foreach (FlameMeshModule.MeshRef plume in drawn)
